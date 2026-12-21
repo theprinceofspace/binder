@@ -1,8 +1,8 @@
 services:
   binder:
+    # Uses the prebuilt image when it's available, otherwise builds from this folder
     image: ghcr.io/theprinceofspace/binder:latest
-    # To build from source instead, comment out "image" above and uncomment:
-    # build: .
+    build: .
     container_name: binder
     restart: unless-stopped
     env_file:
@@ -10,12 +10,11 @@ services:
     environment:
       - LIBRARY_ROOT=/library
       - CONFIG_ROOT=/config
-      - WORK_ROOT=/work
+      - WORK_ROOT=/config/work
     volumes:
       # Binder writes merged files into your library, so it needs write access
       - ${LIBRARY_PATH:?Set LIBRARY_PATH in .env}:/library
       - ${CONFIG_PATH:-./config}:/config
-      - ${CONFIG_PATH:-./config}/work:/work
     security_opt:
       - no-new-privileges:true
     ulimits:

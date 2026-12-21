@@ -35,9 +35,11 @@ Edit `.env`:
 Start it:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 docker logs -f binder
 ```
+
+This uses the prebuilt image when it's available and otherwise builds it on your machine (a few minutes the first time).
 
 The log lists every book Binder **would** merge, and every folder it skipped and why. When it looks right, set `DRY_RUN=false` in `.env` and run `docker compose up -d` again.
 
@@ -77,10 +79,15 @@ If any check fails, the originals are left alone and the failure is logged.
 
 ## Running on a Synology NAS
 
-1. Create a folder for Binder, for example `/volume1/docker/binder`
-2. Copy `docker-compose.yml` and `.env.example` into it, then rename `.env.example` to `.env`
-3. In `.env`, set `LIBRARY_PATH` (for example `/volume1/media/audiobooks`), `PUID=1026` and `PGID=100` (confirm with `id your-username` over SSH)
-4. In **Container Manager**, go to **Project → Create**, point it at the folder, and start it
+Over SSH:
+
+```bash
+mkdir -p /volume1/docker/binder && cd /volume1/docker/binder
+curl -L https://github.com/theprinceofspace/binder/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+cp .env.example .env
+```
+
+In `.env`, set `LIBRARY_PATH` (for example `/volume1/media/audiobooks`), `PUID=1026` and `PGID=100` (confirm with `id your-username`). Then run `docker compose up -d --build`, or use **Container Manager → Project → Create** and point it at the folder.
 
 ## Updating
 
@@ -98,7 +105,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for comments.
 | Setting | Default | What it does |
 |---|---|---|
 | `LIBRARY_PATH` | (required) | Your audiobook library on the host |
-| `CONFIG_PATH` | `./config` | Where Binder keeps its log, history, and temp files |
+| `CONFIG_PATH` | `./config` | Where Binder keeps its log, history, and temp files (the included `config` folder) |
 | `DRY_RUN` | `true` in `.env.example` | Report only; nothing is merged or deleted |
 | `PUID` / `PGID` | `1000` | User and group Binder runs as |
 | `SCAN_INTERVAL` | `3600` | Seconds between full rescans |
@@ -177,7 +184,7 @@ Logs go to `docker logs binder` and to `CONFIG_PATH/logs/binder.log`, rotated da
 
 ## Building from source
 
-In `docker-compose.yml`, comment out the `image:` line and uncomment `build: .`, then run `docker compose up -d --build`.
+`docker compose up -d --build` builds from the source in this folder. To always build locally and never use the prebuilt image, remove the `image:` line from `docker-compose.yml`.
 
 ## Notes
 

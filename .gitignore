@@ -1,5 +1,6 @@
 .env
-config/
+config/*
+!config/.gitkeep
 state.db*
 health
 logs/
