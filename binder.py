@@ -19,7 +19,7 @@ import shutil
 import tempfile
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 # ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ class StructuredFormatter(logging.Formatter):
         event = getattr(record, "event", "log")
         extra = getattr(record, "extra", {})
         base = {
-            "time": datetime.utcnow().isoformat() + "Z",
+            "time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "level": record.levelname,
             "event": event,
             "msg": record.getMessage(),
@@ -143,7 +143,7 @@ def db_set(folder: str, status: str, output_file: str = None,
                 processed_at=excluded.processed_at,
                 error=excluded.error
         """, (folder, status, output_file, source_hash,
-              datetime.utcnow().isoformat(), error))
+              datetime.now(timezone.utc).isoformat(), error))
         get_db().commit()
 
 # ---------------------------------------------------------------------------
@@ -470,6 +470,11 @@ def build_chapter_list(parts: list[Path], tmp_dir: Path) -> Path:
             f.write(str(p) + "\n")
     return filelist
 
+class PlacementError(Exception):
+    """The merge worked but the result couldn't be saved into the library
+    (usually permissions). Re-encoding wouldn't help, so don't retry."""
+
+
 def run_merge(folder: Path, parts: list[Path], expected_secs: float,
               lossless: bool = True) -> tuple[bool, str]:
     """
@@ -560,14 +565,27 @@ def run_merge(folder: Path, parts: list[Path], expected_secs: float,
             return False, (f"Output length {out_secs:.0f}s doesn't match parts total "
                            f"{expected_secs:.0f}s")
 
-        # Move into place, then confirm the copy arrived intact
+        # Copy into the book folder under a hidden temp name, confirm it
+        # arrived intact, then rename. A failed copy never leaves a file
+        # named <Folder>.m4b behind.
         final_output = folder / output_name
+        partial = folder / f".{output_name}.partial"
         tmp_size = tmp_output.stat().st_size
-        shutil.move(str(tmp_output), str(final_output))
-        if not final_output.exists() or final_output.stat().st_size != tmp_size:
-            return False, "Merged file didn't arrive intact in the library folder"
+        try:
+            shutil.copyfile(str(tmp_output), str(partial))
+            if partial.stat().st_size != tmp_size:
+                raise OSError("size mismatch after copy")
+            os.replace(str(partial), str(final_output))
+        except OSError as e:
+            partial.unlink(missing_ok=True)
+            raise PlacementError(
+                f"Couldn't save the merged file into the book folder: {e}. "
+                f"Check that PUID/PGID can write to your library."
+            )
         return True, ""
 
+    except PlacementError:
+        raise
     except subprocess.TimeoutExpired:
         return False, "merge timed out after 2 hours"
     except Exception as e:
@@ -633,13 +651,21 @@ def process_folder(folder: Path, parts: list[Path]):
         db_set(folder_str, "in_progress", source_hash=src_hash)
 
         # Try lossless first
-        success, error = run_merge(folder, valid_parts, total_secs, lossless=True)
+        try:
+            success, error = run_merge(folder, valid_parts, total_secs, lossless=True)
+        except PlacementError as e:
+            db_set(folder_str, "failed", error=str(e))
+            log("merge_failed", str(e), level="error", folder=folder_str)
+            return
 
         if not success:
             log("merge_retry_transcode",
                 f"Lossless merge failed, retrying with transcode: {error}",
                 level="warning", folder=folder_str)
-            success, error = run_merge(folder, valid_parts, total_secs, lossless=False)
+            try:
+                success, error = run_merge(folder, valid_parts, total_secs, lossless=False)
+            except PlacementError as e:
+                success, error = False, str(e)
 
         if success:
             output_file = str(folder / f"{folder.name}.m4b")
@@ -812,7 +838,7 @@ def write_healthcheck():
     hc = Path(CONFIG_ROOT) / "health"
     while not _shutdown.is_set():
         try:
-            hc.write_text(datetime.utcnow().isoformat())
+            hc.write_text(datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
         time.sleep(30)
