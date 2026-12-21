@@ -1,0 +1,10 @@
+.env
+config/
+state.db*
+health
+logs/
+locks/
+work/
+__pycache__/
+*.pyc
+.DS_Store

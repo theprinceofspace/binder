@@ -1,0 +1,188 @@
+# Binder
+
+Binder watches your audiobook library and merges multipart books (`.mp3`, `.m4b`, `.m4a`) into a single `.m4b`, named after the book's folder and saved in that folder. Once the merged file is verified, the original parts are deleted, leaving one clean file per book.
+
+It runs unattended in Docker and was built for a Synology NAS, but works on any Linux machine with Docker.
+
+> **Binder replaces your original files.** Run it in dry-run mode first (the default) and check what it plans to do. If you need the originals later, keep your own copies.
+
+## What it does
+
+- Scans your whole library when it starts, then watches for new files in real time
+- Rescans periodically as a fallback (every hour by default)
+- Finds folders whose files are parts of one book (see [How Binder decides](#how-binder-decides-what-to-merge))
+- Merges them with [m4b-tool](https://github.com/sandreas/m4b-tool): lossless when possible, re-encoding only if needed
+- Adds a chapter for each part, named after its file
+- Verifies the merged file, then deletes the parts
+- Remembers what it has merged, so it never processes a book twice
+
+## Quick start
+
+You need Docker and Docker Compose.
+
+```bash
+git clone https://github.com/theprinceofspace/binder.git
+cd binder
+cp .env.example .env
+```
+
+Edit `.env`:
+
+1. Set `LIBRARY_PATH` to your audiobook folder
+2. Set `PUID` and `PGID` to the user that owns your library (run `id your-username` to find them; Synology is usually `1026` and `100`)
+3. Leave `DRY_RUN=true` for now
+
+Start it:
+
+```bash
+docker compose up -d
+docker logs -f binder
+```
+
+The log lists every book Binder **would** merge, and every folder it skipped and why. When it looks right, set `DRY_RUN=false` in `.env` and run `docker compose up -d` again.
+
+You can also get a readable summary at any time:
+
+```bash
+docker exec binder python3 /app/scan.py
+```
+
+## How Binder decides what to merge
+
+Audiobook files are rarely tagged, so Binder looks at filenames. A folder is merged when it has at least 2 audio files that form a numbered sequence:
+
+- The names are identical apart from their numbers: `01.mp3`, `02.mp3` · `Dune Part 1.m4b`, `Dune Part 2.m4b` · `Disc 1 Track 04.mp3`
+- Or every name starts with a number, in order: `001 - Chapter One.mp3`, `002 - Roast Mutton.mp3`
+
+A folder is **skipped** when:
+
+- The files are numbered as different books: `Book 1 - ...`, `Book 2 - ...`, `Vol. 3`, `#4`
+- The names don't share a numbering pattern: `Dune.m4b`, `The Hobbit.m4b`
+- Some files have no number at all, such as `Opening Credits.mp3` (the play order would be a guess)
+- The folder also has subfolders containing audio (usually an author or series folder)
+- It already contains `<FolderName>.m4b`
+- Files are still being copied or downloaded
+
+When in doubt, Binder skips. Dry-run mode and `scan.py` show every skipped folder with its reason. To merge a skipped folder, rename its files into a numbered sequence; to keep Binder out of a folder, add its name to `IGNORE_DIRS`.
+
+## Safety checks
+
+Before deleting anything, Binder confirms that:
+
+- Every part can be read (one bad file means the whole folder is skipped, so you never end up with a book missing a piece)
+- The merged file is readable, and its length matches the parts combined (within 1% or 30 seconds)
+- The merged file arrived intact in the book's folder
+
+If any check fails, the originals are left alone and the failure is logged.
+
+## Running on a Synology NAS
+
+1. Create a folder for Binder, for example `/volume1/docker/binder`
+2. Copy `docker-compose.yml` and `.env.example` into it, then rename `.env.example` to `.env`
+3. In `.env`, set `LIBRARY_PATH` (for example `/volume1/media/audiobooks`), `PUID=1026` and `PGID=100` (confirm with `id your-username` over SSH)
+4. In **Container Manager**, go to **Project → Create**, point it at the folder, and start it
+
+## Updating
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Your settings, history, and logs in `CONFIG_PATH` are kept.
+
+## Settings
+
+All settings live in `.env`. See [`.env.example`](.env.example) for comments.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LIBRARY_PATH` | (required) | Your audiobook library on the host |
+| `CONFIG_PATH` | `./config` | Where Binder keeps its log, history, and temp files |
+| `DRY_RUN` | `true` in `.env.example` | Report only; nothing is merged or deleted |
+| `PUID` / `PGID` | `1000` | User and group Binder runs as |
+| `SCAN_INTERVAL` | `3600` | Seconds between full rescans |
+| `ENABLE_INOTIFY` | `true` | Watch for new files in real time |
+| `STABILITY_SECONDS` | `300` | How long files must be unchanged before merging |
+| `MIN_PARTS` | `2` | Minimum part files to merge a folder |
+| `MAX_JOBS` | `2` | Parallel merges (keep at 1 or 2 on a NAS) |
+| `MERGE_DISC_SUBFOLDERS` | `false` | Merge `CD 1` / `Disc 2` subfolders into one book |
+| `FORCE_REPROCESS` | `false` | Reprocess folders even if marked done |
+| `IGNORE_DIRS` | (none) | Extra folder names to skip, comma-separated |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, or `ERROR` |
+| `LOG_KEEP_DAYS` | `14` | Days of daily logs to keep |
+
+## Disc subfolders
+
+Some books are organized like this:
+
+```
+Book Title/
+  CD 1/
+    track01.mp3
+  CD 2/
+    track01.mp3
+```
+
+Set `MERGE_DISC_SUBFOLDERS=true` to merge these into `Book Title/Book Title.m4b`. Emptied disc folders are removed.
+
+## The scan helper
+
+`scan.py` never changes anything:
+
+```bash
+# Everything Binder would merge, and everything it would skip
+docker exec binder python3 /app/scan.py
+
+# One folder
+docker exec binder python3 /app/scan.py "/library/Author/Book Name"
+
+# What has been processed
+docker exec binder python3 /app/scan.py --status
+
+# Forget a folder so it can be processed again
+docker exec binder python3 /app/scan.py --reset "/library/Author/Book Name"
+```
+
+## Troubleshooting
+
+**Permission denied.** `PUID`/`PGID` must match the user that owns your library. Run `id your-username` and update `.env`.
+
+**"upper limit on inotify watches reached".** Large libraries can hit the system's watch limit. Raise it on the host:
+
+```bash
+echo fs.inotify.max_user_watches=524288 | sudo tee -a /etc/sysctl.conf
+sudo sysctl -p
+```
+
+Or set `ENABLE_INOTIFY=false` and rely on periodic rescans.
+
+**A folder isn't being merged.** Run `scan.py` on it to see the reason.
+
+**A merge is slow.** Lossless merges are quick. If the parts use mixed formats, Binder re-encodes (logged as `merge_retry_transcode`), which takes much longer.
+
+## Logs
+
+Logs go to `docker logs binder` and to `CONFIG_PATH/logs/binder.log`, rotated daily. Each line is JSON; useful events:
+
+| Event | Meaning |
+|---|---|
+| `scan_completed` | Scan finished, with candidate and skipped counts |
+| `candidate_detected` | Folder queued for merging |
+| `candidate_skipped` | Folder not merged, with the reason |
+| `merge_succeeded` | Merge complete and verified |
+| `merge_failed` | Merge failed; originals kept |
+| `source_invalid` | A part couldn't be read; folder skipped |
+| `cleanup_completed` | An original part was deleted |
+
+## Building from source
+
+In `docker-compose.yml`, comment out the `image:` line and uncomment `build: .`, then run `docker compose up -d --build`.
+
+## Notes
+
+Binder merges files you already have. It doesn't download, convert DRM-protected books, or remove DRM.
+
+## License
+
+[MIT](LICENSE). Binder builds on [m4b-tool](https://github.com/sandreas/m4b-tool) by sandreas.
