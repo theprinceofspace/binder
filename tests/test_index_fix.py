@@ -76,3 +76,15 @@ def test_fix_command_keeps_date_and_skips_good_files(late_book, tmp_path):
     assert not list(lib.glob(".*partial"))
     r = subprocess.run([sys.executable, script], env=env, capture_output=True, text=True)
     assert "0 need fixing" in r.stdout
+
+
+def test_second_copy_refuses_to_start(tmp_path):
+    import fcntl
+    (tmp_path / "lib").mkdir()
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    held = open(cfg / "fix_index.lock", "w")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    env = {**os.environ, "LIBRARY_ROOT": str(tmp_path / "lib"), "CONFIG_ROOT": str(cfg), "WORK_ROOT": str(tmp_path / "w")}
+    r = subprocess.run([sys.executable, str(HERE.parent / "fix_index.py")], env=env, capture_output=True, text=True)
+    assert "already running" in r.stdout

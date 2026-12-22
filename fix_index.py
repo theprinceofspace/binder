@@ -15,6 +15,7 @@ The file's date and owner are kept, so other apps don't see it as a new book.
 """
 
 import argparse
+import fcntl
 import hashlib
 import logging
 import os
@@ -110,6 +111,15 @@ def main():
     if not LIBRARY.is_dir():
         log(f"Library folder not found: {LIBRARY}")
         sys.exit(1)
+
+    # Only one copy at a time: two would rewrite the same books together.
+    global _run_lock
+    _run_lock = open(CONFIG / "fix_index.lock", "w")
+    try:
+        fcntl.flock(_run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log("The fix is already running. Follow it with: tail -f config/logs/fix_index.log")
+        sys.exit(0)
 
     log(f"Checking {LIBRARY} ...")
     todo, checked = [], 0
