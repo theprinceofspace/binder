@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.1 (2026-12-21)
+
+- Merged books now have their index at the front of the file, so players can start streaming right away instead of downloading the whole book first
+- New `fix_index.py` command fixes books bound by earlier versions, checking each one before replacing it and keeping file dates
+
 ## v1.0.0 (2026-12-21)
 
 First public release.

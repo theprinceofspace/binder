@@ -21,6 +21,7 @@ from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional
+from index_fix import index_at_front, make_fast
 
 # ---------------------------------------------------------------------------
 # Configuration from environment
@@ -564,6 +565,18 @@ def run_merge(folder: Path, parts: list[Path], expected_secs: float,
         if not durations_match(expected_secs, out_secs):
             return False, (f"Output length {out_secs:.0f}s doesn't match parts total "
                            f"{expected_secs:.0f}s")
+
+        # Put the index at the front so players can start streaming right away.
+        # If that fails its checks for any reason, keep the merged file as it is.
+        if index_at_front(tmp_output) is False:
+            fast = tmp_dir / f"fast_{output_name}"
+            ok, why = make_fast(tmp_output, fast)
+            if ok:
+                os.replace(str(fast), str(tmp_output))
+                log("index_front", "Moved the index to the front", folder=str(folder))
+            else:
+                log("index_front_skipped", f"Kept the index where it was: {why}",
+                    level="warning", folder=str(folder))
 
         # Copy into the book folder under a hidden temp name, confirm it
         # arrived intact, then rename. A failed copy never leaves a file

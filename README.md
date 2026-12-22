@@ -13,6 +13,7 @@ It runs unattended in Docker and was built for a Synology NAS, but works on any 
 - Finds folders whose files are parts of one book (see [How Binder decides](#how-binder-decides-what-to-merge))
 - Merges them with [m4b-tool](https://github.com/sandreas/m4b-tool): lossless when possible, re-encoding only if needed
 - Adds a chapter for each part, named after its file
+- Puts the file's index at the front, so podcast and audiobook players can start streaming right away
 - Verifies the merged file, then deletes the parts
 - Remembers what it has merged, so it never processes a book twice
 
@@ -132,6 +133,24 @@ Book Title/
 ```
 
 Set `MERGE_DISC_SUBFOLDERS=true` to merge these into `Book Title/Book Title.m4b`. Emptied disc folders are removed.
+
+## Fixing books bound before 1.0.1
+
+Older versions saved each book's index at the end of the file, so some players download the whole
+book before they start playing. One command fixes every book in your library that needs it:
+
+```bash
+docker compose exec -d binder python3 /app/fix_index.py
+tail -f config/logs/fix_index.log
+```
+
+It checks every `.m4b` and `.m4a` (only the first few kilobytes, so that part is quick), then rewrites
+just the ones with the index at the end. The audio is copied, not re-encoded. Each new copy must have the
+same length, the same chapters and the same cover before it replaces the original; anything that doesn't
+check out is left as it was. File dates and owners are kept, so your other apps don't see these as new books.
+
+Each book takes about as long as copying it, so a big library can take a few hours. It's safe to stop and
+run again: fixed books are skipped. Add `--dry-run` to only list what would be fixed.
 
 ## The scan helper
 

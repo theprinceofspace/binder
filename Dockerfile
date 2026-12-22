@@ -14,7 +14,7 @@ RUN mkdir -p /library /config /config/logs /work
 
 # Copy app
 WORKDIR /app
-COPY binder.py scan.py entrypoint.sh ./
+COPY binder.py scan.py index_fix.py fix_index.py entrypoint.sh ./
 RUN chmod +x entrypoint.sh
 
 LABEL org.opencontainers.image.source="https://github.com/theprinceofspace/binder" \
