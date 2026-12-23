@@ -209,6 +209,14 @@ Logs go to `docker logs binder` and to `CONFIG_PATH/logs/binder.log`, rotated da
 
 Binder merges files you already have. It doesn't download, convert DRM-protected books, or remove DRM.
 
+## How this was built
+
+I built Binder with Claude, an AI assistant, to solve a problem in my own library: audiobooks that arrive as dozens of separate files. I decided what it should do and tested it on my Synology NAS, and Claude wrote the code. We worked through the bugs together as they showed up on real books.
+
+It has been merging books in my library every day since spring 2026. Before the public release it got a full safety review: merged files are checked before any originals are removed, and the index fix in 1.0.1 came from a problem a friend spotted in real use.
+
+If something breaks or a book gets merged wrong, please [open an issue](https://github.com/theprinceofspace/binder/issues).
+
 ## License
 
 [MIT](LICENSE). Binder builds on [m4b-tool](https://github.com/sandreas/m4b-tool) by sandreas.
