@@ -215,6 +215,8 @@ I built Binder with Claude, an AI assistant, to solve a problem in my own librar
 
 It has been merging books in my library every day since spring 2026. Before the public release it got a full safety review: merged files are checked before any originals are removed, and the index fix in 1.0.1 came from a problem a friend spotted in real use.
 
+The full breakdown is in [ai-declaration.md](ai-declaration.md).
+
 If something breaks or a book gets merged wrong, please [open an issue](https://github.com/theprinceofspace/binder/issues).
 
 ## License
